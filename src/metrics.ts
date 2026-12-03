@@ -3,9 +3,13 @@ import type { Redis } from './redis.ts'
 export const METRICS = ['partiesCreated', 'partiesStarted', 'joins', 'reactions', 'playbackCommands', 'hostDisconnects'] as const
 export type MetricName = (typeof METRICS)[number]
 
-/** D13: one Redis hash, so every instance adds to the same totals. */
+/** D13: one Redis hash, so every instance adds to the same totals. Best-effort: never throws. */
 export async function incr(redis: Redis, name: MetricName): Promise<void> {
-  await redis.hincrby('metrics', name, 1)
+  try {
+    await redis.hincrby('metrics', name, 1)
+  } catch (err) {
+    console.error(`metrics: could not count ${name}:`, (err as Error).message)
+  }
 }
 
 export async function readMetrics(redis: Redis): Promise<Record<MetricName, number> & { activeConnections: number }> {

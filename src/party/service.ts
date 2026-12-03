@@ -124,9 +124,9 @@ export function createPartyService(deps: PartyServiceDeps) {
         await repo.setPartyLive(c, party.id)
         await repo.savePlayback(c, party.id, { status: 'PLAYING', positionMs: 0, updatedAt: now(), version: current.version + 1 })
       })
-      await incr(redis, 'partiesStarted')
       const live = { ...party, status: 'LIVE' as const }
       await publish(partyId, { type: 'started', party: await stateFor(live, '') })
+      await incr(redis, 'partiesStarted')
       return stateFor(live, userId)
     },
 
@@ -151,8 +151,8 @@ export function createPartyService(deps: PartyServiceDeps) {
         return next
       })
       if (changed) {
-        await incr(redis, 'playbackCommands')
         await publish(partyId, { type: 'playback', playback: changed, reason: 'host', serverTime: now() })
+        await incr(redis, 'playbackCommands')
       }
       return stateFor({ ...party, status: 'LIVE' }, userId, changed ?? undefined)
     },
@@ -171,8 +171,8 @@ export function createPartyService(deps: PartyServiceDeps) {
         return next
       })
       if (paused) {
-        await incr(redis, 'hostDisconnects')
         await publish(partyId, { type: 'playback', playback: paused, reason: 'host_disconnected', serverTime: now() })
+        await incr(redis, 'hostDisconnects')
       }
     },
 
