@@ -7,6 +7,7 @@ import type { Bus } from '../bus.ts'
 import type { Config } from '../config.ts'
 import type { PartyService } from '../party/service.ts'
 import { claim, currentConnId, release } from '../presence/presence.ts'
+import { createTokenBucket } from './rateLimit.ts'
 import type { Redis } from '../redis.ts'
 import type { ChannelMessage, Role, ServerEvent } from '../types.ts'
 
@@ -18,7 +19,18 @@ export type GatewayDeps = {
   onHostDisconnected(partyId: string): Promise<void>
 }
 
-type Conn = { ws: WebSocket; connId: string; partyId: string; userId: string; role: Role; replaced: boolean }
+export const EMOJIS = ['👍', '😂', '😮', '😢', '❤️', '🔥']
+
+type Conn = {
+  ws: WebSocket
+  connId: string
+  partyId: string
+  userId: string
+  name: string
+  role: Role
+  replaced: boolean
+  bucket: { take(): boolean }
+}
 
 export type Gateway = ReturnType<typeof createGateway>
 
@@ -81,6 +93,22 @@ export function createGateway(deps: GatewayDeps) {
     }
   }
 
+  const sendError = (ws: WebSocket, code: string, message: string) => send(ws, { type: 'error', code, message })
+
+  async function onMessage(c: Conn, raw: string) {
+    if (c.replaced) return
+    let msg: any
+    try {
+      msg = JSON.parse(raw)
+    } catch {
+      return sendError(c.ws, 'bad_message', 'message is not JSON')
+    }
+    if (msg?.type !== 'reaction') return sendError(c.ws, 'bad_message', 'unknown message type')
+    if (!EMOJIS.includes(msg.emoji)) return sendError(c.ws, 'bad_reaction', `emoji must be one of ${EMOJIS.join(' ')}`)
+    if (!c.bucket.take()) return sendError(c.ws, 'rate_limited', 'too many reactions; slow down')
+    await service.publish(c.partyId, { type: 'reaction', emoji: msg.emoji, userId: c.userId, name: c.name, serverTime: Date.now() })
+  }
+
   function track(p: Promise<void>) {
     pending.add(p)
     p.catch((err) => console.error('gateway close handler failed', err)).finally(() => pending.delete(p))
@@ -91,6 +119,12 @@ export function createGateway(deps: GatewayDeps) {
     ws.on('error', () => {})
     let conn: Conn | undefined
     let closed = false
+    // Attached now so nothing sent right after open is lost; held until the socket is fully registered.
+    let early: string[] | null = []
+    ws.on('message', (data) => {
+      if (early) early.push(String(data))
+      else if (conn) track(onMessage(conn, String(data)))
+    })
     ws.on('close', () => {
       closed = true
       if (conn) track(onClose(conn))
@@ -108,7 +142,10 @@ export function createGateway(deps: GatewayDeps) {
     })
     if (r.status === 'full') return ws.close(4003, 'party full')
 
-    const c: Conn = { ws, connId, partyId, userId, role: member.role, replaced: false }
+    const c: Conn = {
+      ws, connId, partyId, userId, name: '', role: member.role, replaced: false,
+      bucket: createTokenBucket(config.reactionBurst, config.reactionPerSec, Date.now),
+    }
     conn = c // from here the close handler releases the claim, even if a step below throws
     if (closed) return track(onClose(c))
     if (r.status === 'replaced') await bus.publish(partyId, { kind: 'kick', connId: r.oldConnId! })
@@ -119,8 +156,13 @@ export function createGateway(deps: GatewayDeps) {
       c.replaced = true
       return ws.close(4001, 'replaced')
     }
-    send(ws, { type: 'hello', connId, instanceId: config.instanceId, party: await service.get(userId, partyId) })
+    const party = await service.get(userId, partyId)
+    c.name = party.participants.find((p) => p.userId === userId)?.name ?? userId
+    send(ws, { type: 'hello', connId, instanceId: config.instanceId, party })
     await service.publishPresence(partyId)
+    const queued = early
+    early = null
+    for (const raw of queued) track(onMessage(c, raw))
   }
 
   return {
