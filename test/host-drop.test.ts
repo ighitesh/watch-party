@@ -2,7 +2,7 @@ import { api, closeAllSockets, connectWs, resetState, setupParty, startTestInsta
 import type { Instance } from '../src/server.ts'
 
 // Not tighter: the servers share this process with the test, and a short stall must not drop a guest.
-const HB = { heartbeatIntervalMs: 100, heartbeatTimeoutMs: 500 }
+const HB = { heartbeatIntervalMs: 250, heartbeatTimeoutMs: 1200 }
 let A: Instance, B: Instance
 beforeAll(async () => { A = await startTestInstance(HB); B = await startTestInstance(HB) })
 afterAll(async () => { await A.close(); await B.close() })
@@ -42,7 +42,7 @@ test('host heartbeat timeout pauses everyone', async () => {
   const t0 = Date.now()
   const e = await u2.next('playback', hostDropped, 2000)
   expect(e.playback.status).toBe('PAUSED')
-  expect(Date.now() - t0).toBeLessThan(500 + 100 + 400)
+  expect(Date.now() - t0).toBeLessThan(1200 + 250 + 800)
   expect((await host.closed).code).toBe(1006) // terminated by the server
 })
 

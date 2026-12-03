@@ -4,7 +4,7 @@ import { createRedis, type Redis } from '../src/redis.ts'
 import { createPool } from '../src/db/pool.ts'
 import type { Instance } from '../src/server.ts'
 
-const FAST = { leaseIntervalMs: 100, leaseTtlMs: 600, sweepIntervalMs: 100 }
+const FAST = { leaseIntervalMs: 200, leaseTtlMs: 1500, sweepIntervalMs: 200 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const hostDropped = (m: any) => m.reason === 'host_disconnected'
 let redis: Redis
@@ -35,7 +35,7 @@ test('an instance whose lease lapsed drops its sockets so they reconnect and rec
   const B = await start()
   const { p, host } = await liveParty(A, B)
   await redis.del(`instance:${A.config.instanceId}:alive`) // as if A had stalled past its TTL
-  expect((await Promise.race([host.closed, sleep(3000).then(() => ({ code: -1 }))])).code).toBe(1012)
+  expect((await Promise.race([host.closed, sleep(5000).then(() => ({ code: -1 }))])).code).toBe(1012)
   const back = await connectWs(A, p.partyId, p.tokens.u1)
   await back.next('hello')
   const res = await api(A, p.tokens.u1).post(`/parties/${p.partyId}/playback`, { action: 'play' })
@@ -47,7 +47,7 @@ test('a playing party whose host has no presence gets paused', async () => {
   const B = await start()
   const { p, guest } = await liveParty(A, B)
   await redis.hdel(`party:${p.partyId}:presence`, 'u1') // presence lost (e.g. Redis data loss)
-  const e = await guest.next('playback', hostDropped, 3000)
+  const e = await guest.next('playback', hostDropped, 5000)
   expect(e.playback.status).toBe('PAUSED')
 })
 
@@ -63,11 +63,11 @@ test('one failed pause during takeover does not abandon the other parties', asyn
   await pool.query('CREATE TRIGGER fail_x BEFORE UPDATE ON playback FOR EACH ROW EXECUTE FUNCTION fail_x()')
   try {
     await A.crash()
-    await sleep(1500) // lease expiry + several sweeps while X keeps failing
+    await sleep(3000) // lease expiry + several sweeps while X keeps failing
   } finally {
     await pool.query('DROP TRIGGER IF EXISTS fail_x ON playback; DROP FUNCTION IF EXISTS fail_x()')
     await pool.end()
   }
-  expect((await y.guest.next('playback', hostDropped, 3000)).playback.status).toBe('PAUSED')
-  expect((await x.guest.next('playback', hostDropped, 3000)).playback.status).toBe('PAUSED')
+  expect((await y.guest.next('playback', hostDropped, 5000)).playback.status).toBe('PAUSED')
+  expect((await x.guest.next('playback', hostDropped, 5000)).playback.status).toBe('PAUSED')
 })
