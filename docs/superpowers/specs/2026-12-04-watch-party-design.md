@@ -64,10 +64,12 @@ Agreed in the design conversation (3–4 Dec). Each becomes an ADR in `docs/deci
 | D11 | **Reactions** are not stored; they are only counted for metrics. Lost while a client is away, by design. |
 | D12 | **No scheduler.** The lobby covers "create now, start later". |
 | D13 | **Metrics:** counters in Redis so both instances add to the same totals, exposed at `GET /metrics`. Built last. |
-| D14 | **Catalog:** 3–4 Blender open movies (Big Buck Bunny, Sintel, Tears of Steel, …), served locally from `media/` with range requests, fetched by a download script. README credits the CC licences. |
+| D14 | **Catalog:** two open movies, served locally from `media/` with range requests and fetched by `scripts/download-movies.sh`: *Big Buck Bunny* (`https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4`, 62 MB, CC BY 3.0, Blender Foundation) and *Elephants Dream* (`https://archive.org/download/ElephantsDream/ed_hd.mp4`, 68 MB, CC BY 2.5, Orange Open Movie Project / Blender Foundation). Each duration is measured once from the file and written into the catalog. The README credits both. |
 | D15 | **Walkthrough:** demonstrates "party full" with a party created with limit 3 (the default stays 10). It keeps the host page open and drives play, pause and seek from `/docs`, so each API call visibly moves both players. |
 | D16 | **Instance crash is in scope; the surviving instance takes over.** Each instance renews a 15 s lease in Redis every 5 s. Every instance sweeps for expired leases: it frees the dead instance's seats and, if the host was on it, pauses the party. A restarted instance clears its own leftovers before accepting connections. |
 | D17 | **Playing implies the host is present.** `start` and every `playback` action return 409 `host_not_connected` unless the host has a live connection. The check runs inside the playback row lock (section 11). |
+| D18 | **Reactions are rate-limited per connection** to about 5 per second (token bucket: 5 tokens, refilled at 5/s). A reaction over the limit gets `{type:'error', code:'rate_limited'}`; it is not broadcast, and the socket stays open. |
+| D19 | **Requirements doc:** `docs/requirements.md` lists each requirement with how we'll know it's done, links it to the tests that prove it, and is marked pass/fail at the end of the build. |
 
 **Builder's calls made in this doc** (flagged so they can be challenged):
 
@@ -197,7 +199,7 @@ All endpoints except dev login, catalog and media need `Authorization: Bearer <t
 {
   "id": "k3x9p2",
   "hostId": "u1",
-  "content": { "id": "bbb", "title": "Big Buck Bunny", "durationMs": 596000, "url": "/media/bbb.mp4" },
+  "content": { "id": "bbb", "title": "Big Buck Bunny", "durationMs": 596000, "url": "/media/bbb.mp4" }   // durationMs measured from the file,
   "status": "LIVE",
   "maxParticipants": 10,
   "inviteUrl": "http://localhost:3001/p/k3x9p2?invite=Zq…",   // only included for the host
@@ -248,7 +250,7 @@ All endpoints except dev login, catalog and media need `Authorization: Bearer <t
 { "type": "playback", "playback": { ...snapshot }, "reason": "host" | "host_disconnected", "serverTime": n }
 { "type": "reaction", "emoji": "🔥", "userId": "u4", "name": "Ravi", "serverTime": n }
 { "type": "presence", "participants": [ { "userId", "name", "role", "connected" } ] }
-{ "type": "error",    "code": "bad_reaction", "message": "…" }   // socket stays open
+{ "type": "error",    "code": "bad_reaction" | "rate_limited", "message": "…" }   // socket stays open
 ```
 
 **Client → server:**
@@ -321,6 +323,7 @@ docs/
   superpowers/specs/          this design
   superpowers/plans/          implementation plan
   decisions/NNNN-*.md         ADRs, one per decision in section 5
+  requirements.md             each requirement, how we'll know it's done, its tests, pass/fail
   reviews/                    code review findings and how each was resolved
   walkthrough.md              scripted demo of every API and every scenario
 ```
@@ -331,7 +334,7 @@ Public GitHub repo. Small commits, one behaviour per commit, test first.
 
 - **Unit:** the position helper, command validation, claim/release outcomes.
 - **Integration:** Postgres and Redis from compose (a separate test database). HTTP through `fastify.inject`. Presence Lua scripts against real Redis.
-- **End to end:** start **two app instances in-process** on random ports sharing Postgres and Redis, with real `ws` clients. One test per scenario: cross-instance playback, late join position, reconnect with snapshot, replaced connection (4001, no host-drop), party full (4003) with host seat reserved, reaction reaches everyone including the sender across instances, host clean close pauses, host half-open (client stops answering pings) pauses after the timeout, host resume, guest drop leaves others untouched, `start`/`playback` refused while the host is not connected, **instance crash** (stop the host's instance without cleanup, as a crash would: no Release, no lease renewal; the party pauses and the guests on the other instance stay connected and get the pause), and restart cleanup.
+- **End to end:** start **two app instances in-process** on random ports sharing Postgres and Redis, with real `ws` clients. One test per scenario: cross-instance playback, late join position, reconnect with snapshot, replaced connection (4001, no host-drop), party full (4003) with host seat reserved, reaction reaches everyone including the sender across instances, reactions over ~5/s get `rate_limited` and the socket stays open, host clean close pauses, host half-open (client stops answering pings) pauses after the timeout, host resume, guest drop leaves others untouched, `start`/`playback` refused while the host is not connected, **instance crash** (stop the host's instance without cleanup, as a crash would: no Release, no lease renewal; the party pauses and the guests on the other instance stay connected and get the pause), and restart cleanup.
 - Heartbeat timers are shortened in tests through config.
 - The UI is checked by hand with `docs/walkthrough.md`.
 
@@ -343,18 +346,18 @@ Each step ends working end to end, with tests and a commit.
 2. **Party HTTP API:** create, join, get, start. Callable live from `/docs`.
 3. **Playback HTTP:** `POST /playback` with versioned snapshot and the position helper.
 4. **Gateway and fan-out:** WS connect, presence claim and release (newest wins, limit, host seat), per-party pub/sub, `hello` / `presence` / `started` / `playback` events across two instances. Compose runs app1 and app2.
-5. **Reactions** over WS.
+5. **Reactions** over WS, with the per-connection rate limit.
 6. **Host drop:** close and heartbeat → pause; resume; host-presence check on `start`/`playback`; instance lease and sweep.
 7. **Media:** download script, range-served `/media`.
 8. **UI:** home page, participant page with the sync loop and reconnect, demo grid.
 9. **Metrics.**
-10. **Walkthrough and README.**
+10. **Walkthrough, README, and the final pass/fail marking in `docs/requirements.md`.**
 
 Then code review, with findings and fixes recorded in `docs/reviews/`.
 
 ## 16. Left to the builder
 
-Exact file and function names, token format (HMAC-signed user id), short-id format, the Swagger schema details, the movie download URLs and resolutions (H.264 MP4, small enough to download quickly), the UI's styling, and the backoff jitter.
+Exact file and function names, token format (HMAC-signed user id), short-id format, the Swagger schema details, the UI's styling, and the backoff jitter.
 
 ## 17. Questions from the builder check (resolved 4 Dec)
 
