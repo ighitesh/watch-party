@@ -1,6 +1,8 @@
 import Fastify, { type FastifyInstance } from 'fastify'
 import swagger from '@fastify/swagger'
 import swaggerUi from '@fastify/swagger-ui'
+import fastifyStatic from '@fastify/static'
+import { resolve } from 'node:path'
 import { verifyToken } from '../auth.ts'
 import { AppError } from '../errors.ts'
 import { registerRoutes, type RouteDeps } from './routes.ts'
@@ -37,6 +39,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     app.log.error(err)
     return reply.status(500).send({ error: { code: 'internal', message: 'internal error' } })
   })
+
+  // The UI and the movies (range requests are built in). The media folder may not exist until `npm run movies`.
+  await app.register(fastifyStatic, { root: resolve(import.meta.dirname, '../../public'), prefix: '/' })
+  await app.register(fastifyStatic, { root: resolve(deps.config.mediaDir), prefix: '/media/', decorateReply: false })
 
   registerRoutes(app, deps)
   app.get('/health', { schema: { tags: ['ops'] } }, async () => ({ instanceId: deps.config.instanceId }))
