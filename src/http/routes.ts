@@ -52,13 +52,15 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
 
   app.post<{ Params: { id: string }; Body: { inviteToken?: string } }>('/parties/:id/join', {
     ...authed,
+    // The host may omit the body entirely (C8).
+    preValidation: async (req) => { req.body ??= {} },
     schema: {
       ...secured,
       summary: 'Join (idempotent; call on every link open)',
       params: idParams,
       body: { type: 'object', properties: { inviteToken: { type: 'string' } } },
     },
-  }, async (req) => deps.service.join(req.userId, req.params.id, req.body?.inviteToken))
+  }, async (req) => deps.service.join(req.userId, req.params.id, req.body.inviteToken))
 
   app.get<{ Params: { id: string } }>('/parties/:id', {
     ...authed,
