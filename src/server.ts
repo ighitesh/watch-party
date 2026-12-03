@@ -33,5 +33,14 @@ export async function startInstance(config: Config): Promise<Instance> {
     redis.disconnect()
     sub.disconnect()
   }
-  return { port, url: `http://localhost:${port}`, config, close, crash: close }
+  /** Test hook: die like a killed process: no presence release, no lease renewal, connections just drop. */
+  const crash = async () => {
+    gateway.crash()
+    app.server.closeAllConnections()
+    await new Promise((r) => app.server.close(r))
+    redis.disconnect()
+    sub.disconnect()
+    await pool.end()
+  }
+  return { port, url: `http://localhost:${port}`, config, close, crash }
 }
