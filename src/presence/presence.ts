@@ -85,6 +85,6 @@ export async function releaseInstance(
     const r = await release(redis, { partyId, userId, connId })
     if (r.released) released.push({ partyId, userId, role: r.role! })
   }
-  await redis.del(instanceKey(instanceId))
+  // Each Release already removes its index member; no DEL, which could drop a member added meanwhile (review 1, M4).
   return released
 }

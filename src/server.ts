@@ -6,6 +6,8 @@ import { createRedis } from './redis.ts'
 import { createPartyService } from './party/service.ts'
 import { createBus } from './bus.ts'
 import { createGateway } from './gateway/gateway.ts'
+import { releaseInstance } from './presence/presence.ts'
+import { findDeadInstances, forgetInstance, renewLease } from './presence/lease.ts'
 
 export type Instance = {
   port: number
@@ -24,9 +26,41 @@ export async function startInstance(config: Config): Promise<Instance> {
   const gateway = createGateway({ service, redis, bus, config, onHostDisconnected: (partyId) => service.handleHostDisconnected(partyId) })
   const app = await buildApp({ config, pool, service })
   app.server.on('upgrade', gateway.handleUpgrade)
+
+  /** Frees every seat an instance still holds; pauses parties whose host was there (D16). */
+  async function takeOver(instanceId: string) {
+    for (const r of await releaseInstance(redis, instanceId)) {
+      if (r.role === 'HOST') await service.handleHostDisconnected(r.partyId)
+      await service.publishPresence(r.partyId)
+    }
+  }
+
+  // A quick restart can come back before its old lease expires, so clear our own leftovers first.
+  await takeOver(config.instanceId)
+  await renewLease(redis, config.instanceId, config.leaseTtlMs)
+  const logFail = (what: string) => (err: Error) => console.error(`${what} failed:`, err.message)
+  const leaseTimer = setInterval(() => renewLease(redis, config.instanceId, config.leaseTtlMs).catch(logFail('lease renewal')), config.leaseIntervalMs)
+  const sweepTimer = setInterval(async () => {
+    try {
+      for (const dead of await findDeadInstances(redis, config.instanceId)) {
+        await takeOver(dead)
+        await forgetInstance(redis, dead)
+      }
+    } catch (err) {
+      logFail('sweep')(err as Error)
+    }
+  }, config.sweepIntervalMs)
+  const stopTimers = () => {
+    clearInterval(leaseTimer)
+    clearInterval(sweepTimer)
+  }
   await app.listen({ port: config.port, host: '0.0.0.0' })
   const port = (app.server.address() as AddressInfo).port
+  let stopped = false
   const close = async () => {
+    if (stopped) return
+    stopped = true
+    stopTimers()
     await gateway.close()
     await app.close()
     await pool.end()
@@ -35,6 +69,9 @@ export async function startInstance(config: Config): Promise<Instance> {
   }
   /** Test hook: die like a killed process: no presence release, no lease renewal, connections just drop. */
   const crash = async () => {
+    if (stopped) return
+    stopped = true
+    stopTimers()
     gateway.crash()
     app.server.closeAllConnections()
     await new Promise((r) => app.server.close(r))
