@@ -5,9 +5,12 @@ import type { Bus } from '../bus.ts'
 import type { Config } from '../config.ts'
 import { findContent } from '../catalog.ts'
 import { AppError } from '../errors.ts'
-import type { ParticipantView, PartyState, Role, ServerEvent } from '../types.ts'
+import type { ParticipantView, PartyState, Playback, Role, ServerEvent } from '../types.ts'
+
+export type PlaybackCommand = { action: 'play' | 'pause' | 'seek'; positionMs?: number }
 import * as repo from './repo.ts'
-import { connectedUsers } from '../presence/presence.ts'
+import { connectedUsers, isConnected } from '../presence/presence.ts'
+import { expectedPositionMs } from '../../public/sync.js'
 
 const ID_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789'
 
@@ -31,8 +34,9 @@ export function createPartyService(deps: PartyServiceDeps) {
     return rows.map((r) => ({ ...r, connected: connected.has(r.userId) }))
   }
 
-  async function stateFor(party: repo.PartyRow, viewerId: string, q: pg.Pool | pg.PoolClient = pool): Promise<PartyState> {
-    const [participants, playback] = await Promise.all([participantsView(party.id), repo.getPlayback(q, party.id)])
+  /** `playback` overrides the stored snapshot, so a command returns the state it wrote, not a later one. */
+  async function stateFor(party: repo.PartyRow, viewerId: string, playbackOverride?: Playback): Promise<PartyState> {
+    const [participants, playback] = await Promise.all([participantsView(party.id), playbackOverride ?? repo.getPlayback(pool, party.id)])
     return {
       id: party.id,
       hostId: party.hostId,
@@ -50,6 +54,20 @@ export function createPartyService(deps: PartyServiceDeps) {
     const party = await repo.findParty(pool, partyId)
     if (!party) throw new AppError(404, 'not_found', `no party ${partyId}`)
     return party
+  }
+
+  /** Runs `fn` with the party's playback row locked, after the checks every host command shares (D17). */
+  async function underHostLock<T>(party: repo.PartyRow, fn: (c: pg.PoolClient, current: Playback, status: repo.PartyRow['status']) => Promise<T>): Promise<T> {
+    return repo.inTransaction(pool, async (c) => {
+      const current = (await repo.lockPlayback(c, party.id))!
+      const { status } = (await repo.findParty(c, party.id))!
+      return fn(c, current, status)
+    })
+  }
+
+  async function requireHostConnected(party: repo.PartyRow) {
+    // Checked inside the playback lock: a concurrent host drop either sees our write or we see the host gone.
+    if (!(await isConnected(redis, party.id, party.hostId))) throw new AppError(409, 'host_not_connected', 'the host is not connected')
   }
 
   async function publish(partyId: string, event: ServerEvent): Promise<void> {
@@ -92,6 +110,44 @@ export function createPartyService(deps: PartyServiceDeps) {
       // Hint only: the real check is the atomic claim at WebSocket connect (D6).
       const full = !isHost && !meConnected && guestsConnected >= party.maxParticipants - 1
       return { ...state, full }
+    },
+
+    async start(userId: string, partyId: string): Promise<PartyState> {
+      const party = await requireParty(partyId)
+      if (userId !== party.hostId) throw new AppError(403, 'not_host', 'only the host can start the party')
+      await underHostLock(party, async (c, current, status) => {
+        if (status === 'LIVE') throw new AppError(409, 'already_live', 'the party is already live')
+        await requireHostConnected(party)
+        await repo.setPartyLive(c, party.id)
+        await repo.savePlayback(c, party.id, { status: 'PLAYING', positionMs: 0, updatedAt: now(), version: current.version + 1 })
+      })
+      const live = { ...party, status: 'LIVE' as const }
+      await publish(partyId, { type: 'started', party: await stateFor(live, '') })
+      return stateFor(live, userId)
+    },
+
+    async playback(userId: string, partyId: string, cmd: PlaybackCommand): Promise<PartyState> {
+      const party = await requireParty(partyId)
+      if (userId !== party.hostId) throw new AppError(403, 'not_host', 'only the host controls playback')
+      const { durationMs } = findContent(party.contentId)!
+      if (cmd.action === 'seek' && cmd.positionMs! > durationMs) throw new AppError(400, 'bad_request', `positionMs must be at most ${durationMs}`)
+      const changed = await underHostLock(party, async (c, current, status) => {
+        if (status !== 'LIVE') throw new AppError(409, 'party_not_live', 'the party has not started')
+        await requireHostConnected(party)
+        const t = now()
+        if ((cmd.action === 'play' && current.status === 'PLAYING') || (cmd.action === 'pause' && current.status === 'PAUSED')) return null
+        const next: Playback = {
+          status: cmd.action === 'seek' ? current.status : cmd.action === 'play' ? 'PLAYING' : 'PAUSED',
+          // play/pause use the server's position (C2); only seek takes one from the host
+          positionMs: cmd.action === 'seek' ? cmd.positionMs! : expectedPositionMs(current, t, 0, durationMs),
+          updatedAt: t,
+          version: current.version + 1,
+        }
+        await repo.savePlayback(c, party.id, next)
+        return next
+      })
+      if (changed) await publish(partyId, { type: 'playback', playback: changed, reason: 'host', serverTime: now() })
+      return stateFor({ ...party, status: 'LIVE' }, userId, changed ?? undefined)
     },
 
     async get(userId: string, partyId: string): Promise<PartyState> {

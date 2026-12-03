@@ -4,7 +4,7 @@ import { signToken } from '../auth.ts'
 import { CATALOG } from '../catalog.ts'
 import { AppError } from '../errors.ts'
 import type { Config } from '../config.ts'
-import type { PartyService } from '../party/service.ts'
+import type { PartyService, PlaybackCommand } from '../party/service.ts'
 
 export type RouteDeps = { config: Config; pool: pg.Pool; service: PartyService }
 
@@ -66,4 +66,28 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     ...authed,
     schema: { ...secured, summary: 'Current party state (resync snapshot)', params: idParams },
   }, async (req) => deps.service.get(req.userId, req.params.id))
+
+  app.post<{ Params: { id: string } }>('/parties/:id/start', {
+    ...authed,
+    schema: { ...secured, summary: 'Start the party (host; host must be connected)', params: idParams },
+  }, async (req) => deps.service.start(req.userId, req.params.id))
+
+  app.post<{ Params: { id: string }; Body: PlaybackCommand }>('/parties/:id/playback', {
+    ...authed,
+    schema: {
+      ...secured,
+      summary: 'Play, pause or seek (host; host must be connected)',
+      params: idParams,
+      body: {
+        type: 'object',
+        required: ['action'],
+        properties: {
+          action: { type: 'string', enum: ['play', 'pause', 'seek'] },
+          positionMs: { type: 'integer', minimum: 0, description: 'required for seek; ignored for play/pause' },
+        },
+        if: { properties: { action: { const: 'seek' } } },
+        then: { required: ['positionMs'] },
+      },
+    },
+  }, async (req) => deps.service.playback(req.userId, req.params.id, req.body))
 }

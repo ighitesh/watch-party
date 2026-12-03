@@ -13,7 +13,8 @@ declare module 'fastify' {
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false })
+  // No type coercion: "10" is not a position.
+  const app = Fastify({ logger: false, ajv: { customOptions: { coerceTypes: false } } })
   await app.register(swagger, {
     openapi: {
       info: { title: 'Watch Party API', version: '0.1.0' },
