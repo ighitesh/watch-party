@@ -1,0 +1,56 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: watch
+      POSTGRES_PASSWORD: watch
+      POSTGRES_DB: watchparty
+    ports: ["54329:5432"]
+    volumes:
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U watch -d watchparty"]
+      interval: 2s
+      retries: 20
+
+  redis:
+    image: redis:7.4
+    ports: ["63799:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 20
+
+  migrate:
+    build: .
+    command: ["node", "scripts/migrate.ts"]
+    environment:
+      DATABASE_URL: postgres://watch:watch@postgres:5432/watchparty
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  app1: &app
+    build: .
+    ports: ["3001:3001"]
+    environment: &appenv
+      PORT: "3001"
+      INSTANCE_ID: app1
+      PUBLIC_BASE_URL: http://localhost:3001
+      DATABASE_URL: postgres://watch:watch@postgres:5432/watchparty
+      REDIS_URL: redis://redis:6379/0
+      TOKEN_SECRET: dev-secret
+      MEDIA_DIR: /app/media
+    volumes:
+      - ./media:/app/media:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  app2:
+    <<: *app
+    ports: ["3002:3002"]
+    environment:
+      <<: *appenv
+      PORT: "3002"
+      INSTANCE_ID: app2
+      PUBLIC_BASE_URL: http://localhost:3002
