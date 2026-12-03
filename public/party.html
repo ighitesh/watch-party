@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Watch Party</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="stack">
+  <h1 id="title">Watch Party</h1>
+  <div class="stage" id="stage">
+    <video id="video" playsinline preload="auto"></video>
+    <span class="tag" id="tag">connecting</span>
+    <div class="cover" id="cover">
+      <div class="stack">
+        <p id="coverText">You've been invited to watch together.</p>
+        <div class="row" style="justify-content:center">
+          <select id="who" hidden aria-label="Watch as"></select>
+          <button id="joinBtn">Join party</button>
+          <button id="startBtn" hidden>Start the party</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="banner" id="banner" role="status" hidden></p>
+  <div class="stats" aria-live="off">
+    <div><span>You</span><span id="me">–</span></div>
+    <div><span>Connection</span><span id="conn">–</span></div>
+    <div><span>Snapshot version</span><span id="ver">–</span></div>
+    <div><span>Party position</span><span id="expected">–</span></div>
+    <div><span>Your player</span><span id="actual">–</span></div>
+    <div><span>Drift</span><span id="drift">–</span></div>
+  </div>
+  <div id="hostControls" class="stack" hidden>
+    <div class="row">
+      <button data-act="play">Play</button>
+      <button data-act="pause">Pause</button>
+      <button data-skip="-10000">Back 10 s</button>
+      <button data-skip="10000">Forward 10 s</button>
+    </div>
+    <input id="seek" class="seek" type="range" min="0" step="1000" aria-label="Seek">
+  </div>
+  <div class="row reactions" id="reactions"></div>
+  <ul class="people" id="people"></ul>
+</main>
+<script type="module" src="/party.js"></script>
+</body>
+</html>

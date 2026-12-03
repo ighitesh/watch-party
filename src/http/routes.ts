@@ -26,6 +26,10 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
   app.get('/dev/users', { schema: { tags: ['dev'], summary: 'List seeded users' } }, async () =>
     (await deps.pool.query('SELECT id, name, subscribed FROM users ORDER BY length(id), id')).rows)
 
+  // UI pages (static files from public/)
+  app.get('/p/:id', { schema: { hide: true } }, (_req, reply) => reply.sendFile('party.html'))
+  app.get('/demo', { schema: { hide: true } }, (_req, reply) => reply.sendFile('demo.html'))
+
   app.get('/catalog', { schema: { tags: ['catalog'], summary: 'List movies' } }, async () => CATALOG)
 
   const authed = { preHandler: app.authenticate }

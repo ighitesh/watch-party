@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Watch Party</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="stack">
+  <h1>Watch Party</h1>
+  <p class="muted">Create a party, then open it as the host or open the demo grid to watch four players stay in sync across both servers.</p>
+  <form id="create" class="stack">
+    <div class="row">
+      <label>Host <select id="user"></select></label>
+      <label>Movie <select id="movie"></select></label>
+      <label>Seats <input id="max" type="number" min="2" max="50" value="10" style="width:5em"></label>
+      <button>Create party</button>
+    </div>
+    <p class="muted">Use 3 seats to see a fourth viewer turned away as "party full".</p>
+  </form>
+  <div id="result" class="stack" hidden>
+    <p>Invite link (anyone with an account can use it):<br><a id="invite"></a></p>
+    <div class="row">
+      <a id="openHost">Open as host</a>
+      <a id="openDemo">Open the demo grid</a>
+      <a href="/docs">API explorer</a>
+    </div>
+  </div>
+  <p id="error" class="banner" hidden></p>
+</main>
+<script type="module">
+  const $ = (id) => document.getElementById(id)
+  const users = await (await fetch('/dev/users')).json()
+  const movies = await (await fetch('/catalog')).json()
+  $('user').innerHTML = users.map((u) => `<option value="${u.id}">${u.name} (${u.id})</option>`).join('')
+  $('movie').innerHTML = movies.map((m) => `<option value="${m.id}">${m.title}</option>`).join('')
+
+  $('create').onsubmit = async (e) => {
+    e.preventDefault()
+    $('error').hidden = true
+    const host = $('user').value
+    const { token } = await (await fetch('/dev/login', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId: host }),
+    })).json()
+    const res = await fetch('/parties', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ contentId: $('movie').value, maxParticipants: Number($('max').value) }),
+    })
+    const body = await res.json()
+    if (!res.ok) { $('error').textContent = body.error.message; $('error').hidden = false; return }
+    const invite = new URL(body.inviteUrl).searchParams.get('invite')
+    $('invite').href = $('invite').textContent = body.inviteUrl
+    $('openHost').href = `/p/${body.id}?invite=${invite}&as=${host}`
+    $('openDemo').href = `/demo?party=${body.id}&invite=${invite}&host=${host}`
+    $('result').hidden = false
+  }
+</script>
+</body>
+</html>

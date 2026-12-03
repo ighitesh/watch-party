@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Watch Party: demo grid</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script type="module">
+  // Host and one guest on app1, two guests on app2. Frames are muted so they can start without a click each.
+  const q = new URLSearchParams(location.search)
+  const party = q.get('party'), invite = q.get('invite'), host = q.get('host') ?? 'u1'
+  const guests = ['u1', 'u2', 'u3', 'u4', 'u5'].filter((u) => u !== host).slice(0, 3)
+  const frames = [[host, 3001], [guests[0], 3002], [guests[1], 3002], [guests[2], 3001]]
+  document.getElementById('grid').innerHTML = frames.map(([user, port]) =>
+    `<iframe allow="autoplay" title="${user} on port ${port}"
+      src="http://localhost:${port}/p/${party}?invite=${invite}&as=${user}&muted=1&autojoin=1"></iframe>`).join('')
+</script>
+</body>
+</html>
