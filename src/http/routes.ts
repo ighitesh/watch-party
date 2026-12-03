@@ -4,8 +4,11 @@ import { signToken } from '../auth.ts'
 import { CATALOG } from '../catalog.ts'
 import { AppError } from '../errors.ts'
 import type { Config } from '../config.ts'
+import type { PartyService } from '../party/service.ts'
 
-export type RouteDeps = { config: Config; pool: pg.Pool }
+export type RouteDeps = { config: Config; pool: pg.Pool; service: PartyService }
+
+const idParams = { type: 'object', required: ['id'], properties: { id: { type: 'string' } } } as const
 
 export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
   app.post<{ Body: { userId: string } }>('/dev/login', {
@@ -24,4 +27,41 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     (await deps.pool.query('SELECT id, name, subscribed FROM users ORDER BY length(id), id')).rows)
 
   app.get('/catalog', { schema: { tags: ['catalog'], summary: 'List movies' } }, async () => CATALOG)
+
+  const authed = { preHandler: app.authenticate }
+  const secured = { tags: ['parties'], security: [{ bearerAuth: [] }] }
+
+  app.post<{ Body: { contentId: string; maxParticipants?: number } }>('/parties', {
+    ...authed,
+    schema: {
+      ...secured,
+      summary: 'Create a party (caller becomes host)',
+      body: {
+        type: 'object',
+        required: ['contentId'],
+        properties: {
+          contentId: { type: 'string', examples: ['bbb'] },
+          maxParticipants: { type: 'integer', minimum: 2, maximum: 50, default: 10 },
+        },
+      },
+    },
+  }, async (req, reply) => {
+    reply.status(201)
+    return deps.service.create(req.userId, { contentId: req.body.contentId, maxParticipants: req.body.maxParticipants })
+  })
+
+  app.post<{ Params: { id: string }; Body: { inviteToken?: string } }>('/parties/:id/join', {
+    ...authed,
+    schema: {
+      ...secured,
+      summary: 'Join (idempotent; call on every link open)',
+      params: idParams,
+      body: { type: 'object', properties: { inviteToken: { type: 'string' } } },
+    },
+  }, async (req) => deps.service.join(req.userId, req.params.id, req.body?.inviteToken))
+
+  app.get<{ Params: { id: string } }>('/parties/:id', {
+    ...authed,
+    schema: { ...secured, summary: 'Current party state (resync snapshot)', params: idParams },
+  }, async (req) => deps.service.get(req.userId, req.params.id))
 }
