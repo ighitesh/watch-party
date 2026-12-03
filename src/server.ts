@@ -45,12 +45,16 @@ export async function startInstance(config: Config): Promise<Instance> {
   // A quick restart can come back before its old lease expires, so clear our own leftovers first.
   await takeOver(config.instanceId)
   await renewLease(redis, config.instanceId, config.leaseTtlMs)
+  let lastRenewedAt = Date.now()
   const leaseTimer = setInterval(async () => {
     try {
-      if (!(await renewLease(redis, config.instanceId, config.leaseTtlMs))) {
-        console.error(`${config.instanceId}: lease had lapsed; dropping sockets so clients reclaim their seats`)
+      const startedAt = Date.now()
+      const wasAlive = await renewLease(redis, config.instanceId, config.leaseTtlMs)
+      if (!wasAlive) {
+        console.error(`${config.instanceId}: lease had lapsed (${startedAt - lastRenewedAt} ms since last renewal, ttl ${config.leaseTtlMs} ms); dropping sockets so clients reclaim their seats`)
         gateway.dropAll()
       }
+      lastRenewedAt = Date.now()
     } catch (err) {
       logFail('lease renewal')(err as Error)
     }
