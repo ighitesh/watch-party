@@ -1,4 +1,4 @@
-import { expectedPositionMs, needsSeek } from '../public/sync.js'
+import { expectedPositionMs, needsSeek, shouldPlay } from '../public/sync.js'
 
 const playing = { status: 'PLAYING', positionMs: 1000, updatedAt: 0, version: 1 } as const
 const paused = { status: 'PAUSED', positionMs: 1000, updatedAt: 0, version: 1 } as const
@@ -19,4 +19,15 @@ test('drift over 1 s triggers seek', () => {
 
 test('drift check ignores buffering', () => {
   expect(needsSeek({ expectedMs: 5000, actualMs: 9000, buffering: true })).toBe(false)
+})
+
+test('player does not restart at the end of the movie', () => {
+  expect(shouldPlay({ status: 'PLAYING', expectedMs: 300_000, durationMs: 596480, stopped: false })).toBe(true)
+  expect(shouldPlay({ status: 'PLAYING', expectedMs: 596480, durationMs: 596480, stopped: false })).toBe(false)
+  expect(shouldPlay({ status: 'PLAYING', expectedMs: 596300, durationMs: 596480, stopped: false })).toBe(false)
+  expect(shouldPlay({ status: 'PAUSED', expectedMs: 1000, durationMs: 596480, stopped: false })).toBe(false)
+})
+
+test('a stopped page (replaced, full, not allowed) never plays', () => {
+  expect(shouldPlay({ status: 'PLAYING', expectedMs: 1000, durationMs: 596480, stopped: true })).toBe(false)
 })
