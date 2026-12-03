@@ -1,6 +1,6 @@
 # Watch Party: design
 
-- **Status:** draft, awaiting approval
+- **Status:** approved by the user, 2026-12-04
 - **Date:** 2026-12-04
 - **Source of truth:** [`BRIEF.md`](../../../BRIEF.md). This doc refines it; where they differ, the decisions below were agreed after the brief and win.
 
