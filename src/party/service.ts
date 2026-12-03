@@ -151,18 +151,28 @@ export function createPartyService(deps: PartyServiceDeps) {
     },
 
     /** D8: pause at the computed position when the host's live connection is gone. Idempotent. */
-    async handleHostDisconnected(partyId: string): Promise<void> {
+    async handleHostDisconnected(partyId: string, opts: { onlyIfHostAbsent?: boolean } = {}): Promise<void> {
       const party = await repo.findParty(pool, partyId)
       if (!party) return
       const { durationMs } = findContent(party.contentId)!
       const paused = await underHostLock(party, async (c, current, status) => {
         if (status !== 'LIVE' || current.status === 'PAUSED') return null
+        if (opts.onlyIfHostAbsent && (await isConnected(redis, partyId, party.hostId))) return null
         const t = now()
         const next: Playback = { status: 'PAUSED', positionMs: expectedPositionMs(current, t, 0, durationMs), updatedAt: t, version: current.version + 1 }
         await repo.savePlayback(c, partyId, next)
         return next
       })
       if (paused) await publish(partyId, { type: 'playback', playback: paused, reason: 'host_disconnected', serverTime: now() })
+    },
+
+    /** Sweep-time repair (review 2): enforce "playing implies the host is present" for every party. */
+    async pauseHostlessParties(): Promise<void> {
+      for (const { id, hostId } of await repo.listPlayingParties(pool)) {
+        if (await isConnected(redis, id, hostId)) continue
+        await this.handleHostDisconnected(id, { onlyIfHostAbsent: true }).catch((err: Error) =>
+          console.error(`pausing hostless party ${id} failed:`, err.message))
+      }
     },
 
     async get(userId: string, partyId: string): Promise<PartyState> {

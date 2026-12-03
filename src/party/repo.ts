@@ -31,6 +31,14 @@ export async function setPartyLive(q: Q, id: string): Promise<void> {
   await q.query(`UPDATE parties SET status = 'LIVE', started_at = now() WHERE id = $1`, [id])
 }
 
+// shortcut: scans every playing party on each sweep; fine for a demo, upgrade to a per-instance index when parties number in the thousands.
+export async function listPlayingParties(q: Q): Promise<{ id: string; hostId: string }[]> {
+  return (await q.query(
+    `SELECT p.id, p.host_id AS "hostId" FROM parties p JOIN playback b ON b.party_id = p.id
+     WHERE p.status = 'LIVE' AND b.status = 'PLAYING'`,
+  )).rows
+}
+
 export async function insertParticipant(q: Q, partyId: string, userId: string, role: Role): Promise<void> {
   await q.query(
     'INSERT INTO participants (party_id, user_id, role) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',

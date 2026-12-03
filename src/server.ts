@@ -30,15 +30,21 @@ export async function startInstance(config: Config): Promise<Instance> {
   /** Frees every seat an instance still holds; pauses parties whose host was there (D16). */
   async function takeOver(instanceId: string) {
     for (const r of await releaseInstance(redis, instanceId)) {
-      if (r.role === 'HOST') await service.handleHostDisconnected(r.partyId)
-      await service.publishPresence(r.partyId)
+      // One failure must not abandon the rest; anything missed is repaired by pauseHostlessParties on the next sweep.
+      try {
+        if (r.role === 'HOST') await service.handleHostDisconnected(r.partyId)
+        await service.publishPresence(r.partyId)
+      } catch (err) {
+        logFail(`takeover of party ${r.partyId}`)(err as Error)
+      }
     }
   }
+
+  const logFail = (what: string) => (err: Error) => console.error(`${what} failed:`, err.message)
 
   // A quick restart can come back before its old lease expires, so clear our own leftovers first.
   await takeOver(config.instanceId)
   await renewLease(redis, config.instanceId, config.leaseTtlMs)
-  const logFail = (what: string) => (err: Error) => console.error(`${what} failed:`, err.message)
   const leaseTimer = setInterval(() => renewLease(redis, config.instanceId, config.leaseTtlMs).catch(logFail('lease renewal')), config.leaseIntervalMs)
   const sweepTimer = setInterval(async () => {
     try {
@@ -46,6 +52,7 @@ export async function startInstance(config: Config): Promise<Instance> {
         await takeOver(dead)
         await forgetInstance(redis, dead)
       }
+      await service.pauseHostlessParties()
     } catch (err) {
       logFail('sweep')(err as Error)
     }
