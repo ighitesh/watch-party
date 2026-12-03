@@ -24,7 +24,7 @@ export async function startInstance(config: Config): Promise<Instance> {
   const bus = createBus(redis, sub)
   const service = createPartyService({ pool, redis, bus, config })
   const gateway = createGateway({ service, redis, bus, config, onHostDisconnected: (partyId) => service.handleHostDisconnected(partyId) })
-  const app = await buildApp({ config, pool, service })
+  const app = await buildApp({ config, pool, service, redis })
   app.server.on('upgrade', gateway.handleUpgrade)
 
   /** Frees every seat an instance still holds; pauses parties whose host was there (D16). */

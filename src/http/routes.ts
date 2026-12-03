@@ -2,11 +2,13 @@ import type { FastifyInstance } from 'fastify'
 import type pg from 'pg'
 import { signToken } from '../auth.ts'
 import { CATALOG } from '../catalog.ts'
+import { readMetrics } from '../metrics.ts'
 import { AppError } from '../errors.ts'
 import type { Config } from '../config.ts'
+import type { Redis } from '../redis.ts'
 import type { PartyService, PlaybackCommand } from '../party/service.ts'
 
-export type RouteDeps = { config: Config; pool: pg.Pool; service: PartyService }
+export type RouteDeps = { config: Config; pool: pg.Pool; service: PartyService; redis: Redis }
 
 const idParams = { type: 'object', required: ['id'], properties: { id: { type: 'string' } } } as const
 
@@ -29,6 +31,8 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
   // UI pages (static files from public/)
   app.get('/p/:id', { schema: { hide: true } }, (_req, reply) => reply.sendFile('party.html'))
   app.get('/demo', { schema: { hide: true } }, (_req, reply) => reply.sendFile('demo.html'))
+
+  app.get('/metrics', { schema: { tags: ['ops'], summary: 'Feature metrics, shared by all instances' } }, async () => readMetrics(deps.redis))
 
   app.get('/catalog', { schema: { tags: ['catalog'], summary: 'List movies' } }, async () => CATALOG)
 

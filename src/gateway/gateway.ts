@@ -8,6 +8,7 @@ import type { Config } from '../config.ts'
 import type { PartyService } from '../party/service.ts'
 import { claim, currentConnId, release } from '../presence/presence.ts'
 import { createTokenBucket } from './rateLimit.ts'
+import { incr } from '../metrics.ts'
 import type { Redis } from '../redis.ts'
 import type { ChannelMessage, Role, ServerEvent } from '../types.ts'
 
@@ -120,6 +121,7 @@ export function createGateway(deps: GatewayDeps) {
     if (!EMOJIS.includes(msg.emoji)) return sendError(c.ws, 'bad_reaction', `emoji must be one of ${EMOJIS.join(' ')}`)
     if (!c.bucket.take()) return sendError(c.ws, 'rate_limited', 'too many reactions; slow down')
     await service.publish(c.partyId, { type: 'reaction', emoji: msg.emoji, userId: c.userId, name: c.name, serverTime: Date.now() })
+    await incr(redis, 'reactions')
   }
 
   function track(p: Promise<void>) {

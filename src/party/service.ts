@@ -9,6 +9,7 @@ import type { ParticipantView, PartyState, Playback, Role, ServerEvent } from '.
 
 export type PlaybackCommand = { action: 'play' | 'pause' | 'seek'; positionMs?: number }
 import * as repo from './repo.ts'
+import { incr } from '../metrics.ts'
 import { connectedUsers, isConnected } from '../presence/presence.ts'
 import { expectedPositionMs } from '../../public/sync.js'
 
@@ -96,6 +97,7 @@ export function createPartyService(deps: PartyServiceDeps) {
         await repo.insertParticipant(c, party.id, userId, 'HOST')
         await repo.insertPlayback(c, party.id, { status: 'PAUSED', positionMs: 0, updatedAt: now(), version: 0 })
       })
+      await incr(redis, 'partiesCreated')
       return stateFor(party, userId)
     },
 
@@ -104,6 +106,7 @@ export function createPartyService(deps: PartyServiceDeps) {
       const isHost = userId === party.hostId
       if (!isHost && inviteToken !== party.inviteToken) throw new AppError(403, 'bad_invite', 'invalid invitation')
       if (!isHost) await repo.insertParticipant(pool, partyId, userId, 'GUEST')
+      await incr(redis, 'joins') // every link open, refreshes included (C12)
       const state = await stateFor(party, userId)
       const guestsConnected = state.participants.filter((p) => p.connected && p.role === 'GUEST').length
       const meConnected = state.participants.some((p) => p.userId === userId && p.connected)
@@ -121,6 +124,7 @@ export function createPartyService(deps: PartyServiceDeps) {
         await repo.setPartyLive(c, party.id)
         await repo.savePlayback(c, party.id, { status: 'PLAYING', positionMs: 0, updatedAt: now(), version: current.version + 1 })
       })
+      await incr(redis, 'partiesStarted')
       const live = { ...party, status: 'LIVE' as const }
       await publish(partyId, { type: 'started', party: await stateFor(live, '') })
       return stateFor(live, userId)
@@ -146,7 +150,10 @@ export function createPartyService(deps: PartyServiceDeps) {
         await repo.savePlayback(c, party.id, next)
         return next
       })
-      if (changed) await publish(partyId, { type: 'playback', playback: changed, reason: 'host', serverTime: now() })
+      if (changed) {
+        await incr(redis, 'playbackCommands')
+        await publish(partyId, { type: 'playback', playback: changed, reason: 'host', serverTime: now() })
+      }
       return stateFor({ ...party, status: 'LIVE' }, userId, changed ?? undefined)
     },
 
@@ -163,7 +170,10 @@ export function createPartyService(deps: PartyServiceDeps) {
         await repo.savePlayback(c, partyId, next)
         return next
       })
-      if (paused) await publish(partyId, { type: 'playback', playback: paused, reason: 'host_disconnected', serverTime: now() })
+      if (paused) {
+        await incr(redis, 'hostDisconnects')
+        await publish(partyId, { type: 'playback', playback: paused, reason: 'host_disconnected', serverTime: now() })
+      }
     },
 
     /** Sweep-time repair (review 2): enforce "playing implies the host is present" for every party. */
