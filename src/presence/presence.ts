@@ -65,6 +65,11 @@ export async function connectedUsers(redis: Redis, partyId: string): Promise<Map
   return new Map(Object.entries(all).map(([userId, v]) => [userId, JSON.parse(v) as PresenceEntry]))
 }
 
+export async function currentConnId(redis: Redis, partyId: string, userId: string): Promise<string | null> {
+  const raw = await redis.hget(presenceKey(partyId), userId)
+  return raw ? (JSON.parse(raw) as PresenceEntry).connId : null
+}
+
 export async function isConnected(redis: Redis, partyId: string, userId: string): Promise<boolean> {
   return (await redis.hexists(presenceKey(partyId), userId)) === 1
 }

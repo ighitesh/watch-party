@@ -6,7 +6,7 @@ import { verifyToken } from '../auth.ts'
 import type { Bus } from '../bus.ts'
 import type { Config } from '../config.ts'
 import type { PartyService } from '../party/service.ts'
-import { claim, release } from '../presence/presence.ts'
+import { claim, currentConnId, release } from '../presence/presence.ts'
 import type { Redis } from '../redis.ts'
 import type { ChannelMessage, Role, ServerEvent } from '../types.ts'
 
@@ -113,6 +113,11 @@ export function createGateway(deps: GatewayDeps) {
     if (r.status === 'replaced') await bus.publish(partyId, { kind: 'kick', connId: r.oldConnId! })
     await register(c) // subscribe before reading the snapshot, so nothing falls in between (C10)
     if (closed) return
+    // A kick published before this instance was subscribed is lost; now that we listen, re-check who owns the seat (D4).
+    if ((await currentConnId(redis, partyId, userId)) !== connId) {
+      c.replaced = true
+      return ws.close(4001, 'replaced')
+    }
     send(ws, { type: 'hello', connId, instanceId: config.instanceId, party: await service.get(userId, partyId) })
     await service.publishPresence(partyId)
   }
