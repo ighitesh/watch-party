@@ -68,12 +68,17 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   async function onClose(c: Conn) {
-    await unregister(c)
-    if (crashed || c.replaced) return
-    const r = await release(redis, { partyId: c.partyId, userId: c.userId, connId: c.connId })
-    if (!r.released) return
-    await service.publishPresence(c.partyId)
-    if (r.role === 'HOST') await deps.onHostDisconnected(c.partyId)
+    if (crashed) return
+    try {
+      if (c.replaced) return
+      const r = await release(redis, { partyId: c.partyId, userId: c.userId, connId: c.connId })
+      if (!r.released) return
+      // Host drop first: it must not depend on the presence broadcast or unsubscribe succeeding.
+      if (r.role === 'HOST') await deps.onHostDisconnected(c.partyId)
+      await service.publishPresence(c.partyId)
+    } finally {
+      await unregister(c)
+    }
   }
 
   function track(p: Promise<void>) {
@@ -101,12 +106,13 @@ export function createGateway(deps: GatewayDeps) {
       partyId, userId, connId, role: member.role, instanceId: config.instanceId, max: member.maxParticipants,
     })
     if (r.status === 'full') return ws.close(4003, 'party full')
-    if (r.status === 'replaced') await bus.publish(partyId, { kind: 'kick', connId: r.oldConnId! })
 
     const c: Conn = { ws, connId, partyId, userId, role: member.role, replaced: false }
-    await register(c) // subscribe before reading the snapshot, so nothing falls in between (C10)
-    conn = c
+    conn = c // from here the close handler releases the claim, even if a step below throws
     if (closed) return track(onClose(c))
+    if (r.status === 'replaced') await bus.publish(partyId, { kind: 'kick', connId: r.oldConnId! })
+    await register(c) // subscribe before reading the snapshot, so nothing falls in between (C10)
+    if (closed) return
     send(ws, { type: 'hello', connId, instanceId: config.instanceId, party: await service.get(userId, partyId) })
     await service.publishPresence(partyId)
   }
