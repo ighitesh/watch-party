@@ -10,7 +10,7 @@
     "verbatimModuleSyntax": true,
     "allowJs": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "types": ["node", "vitest/globals"]
   },
   "include": ["src", "scripts", "test", "public/sync.js", "vitest.config.ts"]
 }
