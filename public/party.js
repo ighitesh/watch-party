@@ -1,4 +1,4 @@
-import { expectedPositionMs, needsSeek } from '/sync.js'
+import { expectedPositionMs, needsSeek, shouldPlay } from '/sync.js'
 
 const $ = (id) => document.getElementById(id)
 const q = new URLSearchParams(location.search)
@@ -77,8 +77,9 @@ function drive() {
     : $('coverText').textContent
   if (!live) return
   const exp = expected()
-  if (snap.status === 'PLAYING' && video.paused) video.play().catch(() => banner('Click the video to allow playback.'))
-  if (snap.status === 'PAUSED' && !video.paused) video.pause()
+  if (shouldPlay({ status: snap.status, expectedMs: exp, durationMs: party.content.durationMs, stopped: false })) {
+    if (video.paused) video.play().catch(() => banner('Click the video to allow playback.'))
+  } else if (!video.paused) video.pause()
   const waiting = buffering || video.readyState < 3
   if (needsSeek({ expectedMs: exp, actualMs: video.currentTime * 1000, buffering: waiting })) video.currentTime = exp / 1000
 }

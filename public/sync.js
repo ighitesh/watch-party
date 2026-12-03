@@ -25,3 +25,13 @@ export function expectedPositionMs(playback, nowMs, offsetMs, durationMs) {
 export function needsSeek({ expectedMs, actualMs, buffering, toleranceMs = 1000 }) {
   return !buffering && Math.abs(actualMs - expectedMs) > toleranceMs
 }
+
+/**
+ * Should the local player be playing? Not once the party has reached the end: play() on ended
+ * media restarts it from 0. Not on a page the server stopped (replaced, full, not allowed).
+ * @param {{ status: 'PLAYING' | 'PAUSED', expectedMs: number, durationMs: number, stopped: boolean }} a
+ * @returns {boolean}
+ */
+export function shouldPlay({ status, expectedMs, durationMs, stopped }) {
+  return !stopped && status === 'PLAYING' && expectedMs < durationMs - 250
+}
