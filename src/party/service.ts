@@ -150,6 +150,21 @@ export function createPartyService(deps: PartyServiceDeps) {
       return stateFor({ ...party, status: 'LIVE' }, userId, changed ?? undefined)
     },
 
+    /** D8: pause at the computed position when the host's live connection is gone. Idempotent. */
+    async handleHostDisconnected(partyId: string): Promise<void> {
+      const party = await repo.findParty(pool, partyId)
+      if (!party) return
+      const { durationMs } = findContent(party.contentId)!
+      const paused = await underHostLock(party, async (c, current, status) => {
+        if (status !== 'LIVE' || current.status === 'PAUSED') return null
+        const t = now()
+        const next: Playback = { status: 'PAUSED', positionMs: expectedPositionMs(current, t, 0, durationMs), updatedAt: t, version: current.version + 1 }
+        await repo.savePlayback(c, partyId, next)
+        return next
+      })
+      if (paused) await publish(partyId, { type: 'playback', playback: paused, reason: 'host_disconnected', serverTime: now() })
+    },
+
     async get(userId: string, partyId: string): Promise<PartyState> {
       const party = await requireParty(partyId)
       if (!(await repo.findParticipantRole(pool, partyId, userId))) throw new AppError(403, 'not_participant', 'not a participant')

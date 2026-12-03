@@ -30,6 +30,7 @@ type Conn = {
   role: Role
   replaced: boolean
   bucket: { take(): boolean }
+  lastPongAt: number
 }
 
 export type Gateway = ReturnType<typeof createGateway>
@@ -93,6 +94,18 @@ export function createGateway(deps: GatewayDeps) {
     }
   }
 
+  // D7: a socket that hasn't answered a ping within the timeout is terminated, which runs the normal close path.
+  const heartbeat = setInterval(() => {
+    const t = Date.now()
+    for (const { conns } of parties.values()) {
+      for (const c of conns) {
+        if (t - c.lastPongAt > config.heartbeatTimeoutMs) c.ws.terminate()
+        else c.ws.ping()
+      }
+    }
+  }, config.heartbeatIntervalMs)
+  heartbeat.unref()
+
   const sendError = (ws: WebSocket, code: string, message: string) => send(ws, { type: 'error', code, message })
 
   async function onMessage(c: Conn, raw: string) {
@@ -145,7 +158,9 @@ export function createGateway(deps: GatewayDeps) {
     const c: Conn = {
       ws, connId, partyId, userId, name: '', role: member.role, replaced: false,
       bucket: createTokenBucket(config.reactionBurst, config.reactionPerSec, Date.now),
+      lastPongAt: Date.now(),
     }
+    ws.on('pong', () => { c.lastPongAt = Date.now() })
     conn = c // from here the close handler releases the claim, even if a step below throws
     if (closed) return track(onClose(c))
     if (r.status === 'replaced') await bus.publish(partyId, { kind: 'kick', connId: r.oldConnId! })
@@ -177,12 +192,14 @@ export function createGateway(deps: GatewayDeps) {
     },
     /** Graceful: close every socket and let each release its presence. */
     async close() {
+      clearInterval(heartbeat)
       for (const { conns } of parties.values()) for (const c of conns) c.ws.close(1001, 'server shutting down')
       while (parties.size > 0 || pending.size > 0) await Promise.all([...pending, new Promise((r) => setTimeout(r, 10))])
       wss.close()
     },
     /** Test hook simulating a crash: drop sockets without touching Redis. */
     crash() {
+      clearInterval(heartbeat)
       crashed = true
       for (const { conns } of parties.values()) for (const c of conns) c.ws.terminate()
       wss.close()

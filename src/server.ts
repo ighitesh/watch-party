@@ -21,7 +21,7 @@ export async function startInstance(config: Config): Promise<Instance> {
   const sub = createRedis(config.redisUrl)
   const bus = createBus(redis, sub)
   const service = createPartyService({ pool, redis, bus, config })
-  const gateway = createGateway({ service, redis, bus, config, onHostDisconnected: async () => {} })
+  const gateway = createGateway({ service, redis, bus, config, onHostDisconnected: (partyId) => service.handleHostDisconnected(partyId) })
   const app = await buildApp({ config, pool, service })
   app.server.on('upgrade', gateway.handleUpgrade)
   await app.listen({ port: config.port, host: '0.0.0.0' })
