@@ -3,7 +3,8 @@ import { connectedUsers } from '../src/presence/presence.ts'
 import { createRedis, type Redis } from '../src/redis.ts'
 import type { Instance } from '../src/server.ts'
 
-const FAST = { leaseIntervalMs: 50, leaseTtlMs: 200, sweepIntervalMs: 50 }
+// Not tighter: a short stall in this shared process must not make a live instance look dead.
+const FAST = { leaseIntervalMs: 100, leaseTtlMs: 600, sweepIntervalMs: 100 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let redis: Redis
 const running: Instance[] = []
@@ -29,10 +30,10 @@ test('host instance crash pauses party and guests stay connected', async () => {
   const u3 = await p.enter(B, 'u3')
   await api(A, p.tokens.u1).post(`/parties/${p.partyId}/start`)
   await A.crash()
-  const e = await u2.next('playback', (m) => m.reason === 'host_disconnected', 1000)
+  const e = await u2.next('playback', (m) => m.reason === 'host_disconnected', 2000)
   expect(e.playback.status).toBe('PAUSED')
-  await u2.next('presence', (m) => m.participants.some((x: any) => x.userId === 'u1' && !x.connected), 1000)
-  expect(await u3.next('playback', (m) => m.reason === 'host_disconnected', 1000)).toBeTruthy()
+  await u2.next('presence', (m) => m.participants.some((x: any) => x.userId === 'u1' && !x.connected), 2000)
+  expect(await u3.next('playback', (m) => m.reason === 'host_disconnected', 2000)).toBeTruthy()
   expect(u2.isOpen() && u3.isOpen()).toBe(true)
 })
 
@@ -44,7 +45,7 @@ test('crashed instance guest seats are freed', async () => {
   await p.enter(A, 'u2')
   await p.enter(A, 'u3')
   await A.crash()
-  await sleep(600)
+  await sleep(1200)
   await p.join(B, 'u4')
   const u4 = await connectWs(B, p.partyId, p.tokens.u4)
   expect((await u4.next('hello')).party.id).toBe(p.partyId)
@@ -66,7 +67,7 @@ test('a live instance is never swept', async () => {
   const p = await setupParty(A)
   const host = await p.enter(A, 'u1')
   await p.enter(B, 'u2')
-  await sleep(600) // several lease TTLs: A keeps renewing, so B must not sweep it
+  await sleep(1500) // several lease TTLs: A keeps renewing, so B must not sweep it
   expect((await connectedUsers(redis, p.partyId)).has('u1')).toBe(true)
   expect(host.isOpen()).toBe(true)
 })

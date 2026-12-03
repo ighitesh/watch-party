@@ -25,6 +25,7 @@ async function startBareGateway(wrap: { bus?: (b: Bus) => Bus; service?: (s: Par
   server.on('upgrade', gateway.handleUpgrade)
   await new Promise<void>((r) => server.listen(0, r))
   return {
+    instanceId: config.instanceId,
     url: `http://localhost:${(server.address() as AddressInfo).port}`,
     async close() {
       await gateway.close()
@@ -72,7 +73,8 @@ test('near-simultaneous connects of one user leave exactly one live socket', asy
   const G = await startBareGateway({ bus: slowSubscribe(150) })
   bare.push(G)
   const older = await connectWs(G, p.partyId, p.tokens.u1) // claims, then waits on subscribe
-  await sleep(30)
+  // wait until the older socket really holds the seat (a fixed sleep raced on a slow machine)
+  while ((await connectedUsers(redis, p.partyId)).get('u1')?.instanceId !== G.instanceId) await sleep(5)
   const newer = await connectWs(A, p.partyId, p.tokens.u1) // replaces it; the kick is sent before G listens
   await newer.next('hello')
   expect((await Promise.race([older.closed, sleep(800).then(() => ({ code: -1 }))])).code).toBe(4001)
