@@ -81,6 +81,8 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   async function onConnection(ws: WebSocket, req: IncomingMessage) {
+    // ws closes the socket itself on bad frames (1009 oversized, 1002 protocol); without a listener they crash the process.
+    ws.on('error', () => {})
     let conn: Conn | undefined
     let closed = false
     ws.on('close', () => {
