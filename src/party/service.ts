@@ -6,6 +6,7 @@ import { findContent } from '../catalog.ts'
 import { AppError } from '../errors.ts'
 import type { ParticipantView, PartyState, Playback, Role } from '../types.ts'
 import * as repo from './repo.ts'
+import { connectedUsers } from '../presence/presence.ts'
 
 const ID_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789'
 
@@ -21,7 +22,7 @@ export function createPartyService(deps: PartyServiceDeps) {
   const now = deps.now ?? Date.now
 
   async function connectedUserIds(partyId: string): Promise<Set<string>> {
-    return new Set(await redis.hkeys(`party:${partyId}:presence`))
+    return new Set((await connectedUsers(redis, partyId)).keys())
   }
 
   async function participantsView(partyId: string): Promise<ParticipantView[]> {
