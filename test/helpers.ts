@@ -24,7 +24,15 @@ export function startTestInstance(overrides: Partial<Config> = {}) {
 export async function resetState() {
   const pool = createPool(process.env.DATABASE_URL!)
   try {
-    await pool.query('TRUNCATE parties, participants, playback CASCADE')
+    // Running instances sweep in the background; a TRUNCATE landing mid-sweep can deadlock (40P01), so retry.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await pool.query('TRUNCATE parties, participants, playback CASCADE')
+        break
+      } catch (err) {
+        if ((err as { code?: string }).code !== '40P01' || attempt === 5) throw err
+      }
+    }
   } finally {
     await pool.end()
   }
