@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto'
 import type pg from 'pg'
 import type { Redis } from '../redis.ts'
+import type { Bus } from '../bus.ts'
 import type { Config } from '../config.ts'
 import { findContent } from '../catalog.ts'
 import { AppError } from '../errors.ts'
-import type { ParticipantView, PartyState, Playback, Role } from '../types.ts'
+import type { ParticipantView, PartyState, Role, ServerEvent } from '../types.ts'
 import * as repo from './repo.ts'
 import { connectedUsers } from '../presence/presence.ts'
 
@@ -14,11 +15,11 @@ function shortId(): string {
   return [...randomBytes(8)].map((b) => ID_CHARS[b % ID_CHARS.length]).join('')
 }
 
-export type PartyServiceDeps = { pool: pg.Pool; redis: Redis; config: Config; now?: () => number }
+export type PartyServiceDeps = { pool: pg.Pool; redis: Redis; bus: Bus; config: Config; now?: () => number }
 export type PartyService = ReturnType<typeof createPartyService>
 
 export function createPartyService(deps: PartyServiceDeps) {
-  const { pool, redis, config } = deps
+  const { pool, redis, bus, config } = deps
   const now = deps.now ?? Date.now
 
   async function connectedUserIds(partyId: string): Promise<Set<string>> {
@@ -51,7 +52,17 @@ export function createPartyService(deps: PartyServiceDeps) {
     return party
   }
 
+  async function publish(partyId: string, event: ServerEvent): Promise<void> {
+    await bus.publish(partyId, { kind: 'event', event })
+  }
+
   return {
+    publish,
+
+    async publishPresence(partyId: string): Promise<void> {
+      await publish(partyId, { type: 'presence', participants: await participantsView(partyId) })
+    },
+
     async create(userId: string, input: { contentId: string; maxParticipants?: number }): Promise<PartyState> {
       if (!findContent(input.contentId)) throw new AppError(400, 'bad_content', `unknown content ${input.contentId}`)
       const party: repo.PartyRow = {
