@@ -100,6 +100,7 @@ export function createGateway(deps: GatewayDeps) {
     const userId = verifyToken(url.searchParams.get('token') ?? '', config.tokenSecret)
     const member = userId ? await service.membership(partyId, userId) : null
     if (!userId || !member) return ws.close(4004, 'not a participant')
+    if (closed) return // an abandoned attempt must not claim the seat and kick the user's live socket
 
     const connId = randomUUID()
     const r = await claim(redis, {
