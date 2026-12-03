@@ -1,4 +1,5 @@
 import { api, closeAllSockets, resetState, setupParty, startTestInstance } from './helpers.ts'
+import { createRedis } from '../src/redis.ts'
 import type { Instance } from '../src/server.ts'
 
 let A: Instance, B: Instance
@@ -26,4 +27,28 @@ test('metrics totals agree across instances', async () => {
   }
   expect((await api(A).get('/metrics')).body).toEqual(expected)
   expect((await api(B).get('/metrics')).body).toEqual(expected)
+})
+
+test('a failing metrics counter never stops an event or a command', async () => {
+  // A real Redis failure: HINCRBY on a string key fails with WRONGTYPE.
+  const redis = createRedis(process.env.REDIS_URL!)
+  await redis.set('metrics', 'not a hash')
+  try {
+    const p = await setupParty(A) // create + join still succeed
+    const host = await p.enter(A, 'u1')
+    const guest = await p.enter(B, 'u2')
+    const asHost = api(A, p.tokens.u1)
+    expect((await asHost.post(`/parties/${p.partyId}/start`)).status).toBe(200)
+    await guest.next('started')
+    expect((await asHost.post(`/parties/${p.partyId}/playback`, { action: 'pause' })).status).toBe(200)
+    await guest.next('playback', (m) => m.reason === 'host' && m.playback.status === 'PAUSED')
+    await asHost.post(`/parties/${p.partyId}/playback`, { action: 'play' })
+    guest.send({ type: 'reaction', emoji: '🔥' })
+    await host.next('reaction')
+    host.close()
+    await guest.next('playback', (m) => m.reason === 'host_disconnected')
+    expect(guest.isOpen()).toBe(true)
+  } finally {
+    redis.disconnect()
+  }
 })
