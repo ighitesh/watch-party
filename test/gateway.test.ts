@@ -83,3 +83,13 @@ test('guest disconnect frees seat and updates presence', async () => {
   const u4 = await p.enter(A, 'u4')
   expect(u4.isOpen()).toBe(true)
 })
+
+test('oversized frame closes only that socket and the instance survives', async () => {
+  const p = await setupParty(A)
+  const host = await p.enter(A, 'u1')
+  const guest = await p.enter(A, 'u2')
+  guest.send('x'.repeat(5000))
+  expect((await guest.closed).code).toBe(1009)
+  expect((await fetch(`${A.url}/health`)).status).toBe(200)
+  expect(host.isOpen()).toBe(true)
+})

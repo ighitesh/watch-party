@@ -66,6 +66,12 @@ test('host joins own party without invite', async () => {
   expect(res.body.inviteUrl).toBeDefined()
 })
 
+test('host join with no body at all', async () => {
+  const { id } = await createParty()
+  const res = await fetch(`${inst.url}/parties/${id}/join`, { method: 'POST', headers: { authorization: `Bearer ${t.u1}` } })
+  expect(res.status).toBe(200)
+})
+
 test('join is idempotent', async () => {
   const { id, invite } = await createParty()
   await api(inst, t.u2).post(`/parties/${id}/join`, { inviteToken: invite })
