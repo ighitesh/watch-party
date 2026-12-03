@@ -22,7 +22,7 @@
 - Allowed reactions (C6): `👍 😂 😮 😢 ❤️ 🔥`.
 - Close codes: 4001 replaced, 4003 full, 4004 not a participant / bad token / no party.
 - Every task that adds tests replaces the planned test names in the matching row of `docs/requirements.md` with links to the real tests (`test/file.test.ts` › test name). Statuses stay `not run` until Task 13.
-- Small commits, one behaviour each, message ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. **Never push without the user's approval** (C13).
+- **Two commits per task** (user, 4 Dec): first `test: …` with only the new failing tests (the run showing them fail is part of the step), then `feat: …` with the code that makes them pass. Tasks with no automated tests (11, 13) commit their work directly. Small commits, one behaviour each, message ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. **Never push without the user's approval** (C13).
 - Tests need `docker compose up -d postgres redis` (host ports 54329 and 63799). Tests use database `watchparty_test` and Redis DB 1; files run serially (`fileParallelism: false`).
 
 ## Review Focus
@@ -432,12 +432,12 @@ test('missing movie is 404', …)              // /media/ed.mp4 → 404
 **Interfaces:**
 - Consumes: HTTP API, WS protocol, `public/sync.js`.
 - `index.html`: choose user (`/dev/users`) → login → choose movie and limit (default 10) → create → shows invite URL, a link to open as host on app1 and a `/demo` link.
-- `party.html?invite=&as=`: logs in as `as` (token kept in `sessionStorage` per tab), shows a "Join party" button (needed for autoplay), then `POST /join` → WS. Shows: instance id, connection state, version, expected vs actual position and drift, host present/absent, participants, reaction buttons with floating reactions, lobby with "Start" for the host, host controls (play, pause, −10 s, +10 s, seek bar → `POST /playback`). Guests' `<video>` has no controls. Banners for 4001 "opened elsewhere", 4003 "party full" (retry button), 4004 "not allowed", and "host disconnected, paused".
+- `party.html?invite=&as=`: logs in as `as` (token kept **in memory only**: same-origin iframes in the demo grid share `sessionStorage`, so a stored token would let u1/u4 and u2/u3 overwrite each other and kick each other with 4001), shows a "Join party" button (needed for autoplay), then `POST /join` → WS. Shows: instance id, connection state, version, expected vs actual position and drift, host present/absent, participants, reaction buttons with floating reactions, lobby with "Start" for the host, host controls (play, pause, −10 s, +10 s, seek bar → `POST /playback`). Guests' `<video>` has no controls. Banners for 4001 "opened elsewhere", 4003 "party full" (retry button), 4004 "not allowed", and "host disconnected, paused".
 - Sync loop exactly per spec §12 using `expectedPositionMs`/`needsSeek`; `buffering` = between `waiting` and `playing`/`canplay`, or `readyState < 3`. Resync via `GET /parties/:id` every 60 000 ms, on reconnect, on `visibilitychange` to visible. Reconnect backoff 1, 2, 4, 8, 10 s.
 - `demo.html?party=&invite=`: 2×2 grid of iframes: host u1 on `http://localhost:3001`, u2 and u3 on `http://localhost:3002`, u4 on `http://localhost:3001`.
 
 - [ ] **Step 1: Build the pages.**
-- [ ] **Step 2: Verify by hand** with `docker compose up --build -d`: create a party, open `/demo`, start, pause, seek and play from the host frame; all frames follow within 1 s; drift shows ≤ 1 s once buffering ends; kill a guest frame's network (DevTools offline) and back → it resyncs. Take a screenshot (Playwright) for the walkthrough.
+- [ ] **Step 2: Verify by hand** with `docker compose up --build -d`: create a party, open `/demo`, start, pause, seek and play from the host frame; all frames follow within 1 s; drift shows ≤ 1 s once buffering ends; kill a guest frame's network (DevTools offline) and back → it resyncs. **All four demo frames stay connected as four different users** (presence lists u1–u4 connected; no frame shows "opened elsewhere"). Take a screenshot (Playwright) for the walkthrough.
 - [ ] **Step 3: Commit** `feat: minimal UI to watch sync across instances`.
 
 ---
@@ -476,5 +476,9 @@ test('missing movie is 404', …)              // /media/ed.mp4 → 404
   8. `docker compose kill app1` with the host on app1: the guests on app2 pause within about 20 s; restart app1.
 - [ ] **Step 3: Run everything:** `npm test` (full suite) and `npm run typecheck`; follow the walkthrough by hand. Mark each row of `docs/requirements.md` `pass`/`fail`, with the commit hash and date at the top.
 - [ ] **Step 4: Commit** `docs: README, walkthrough, requirement status`.
+
+## Review checkpoints (user, 4 Dec)
+
+A fresh reviewer subagent reviews the branch **after Task 5, after Task 9, and after Task 13**. Each review's findings go in `docs/reviews/NN-after-task-N.md` with how each was resolved; fixes are separate commits.
 
 After Task 13: code review of the whole branch, findings and resolutions in `docs/reviews/`, fixes as separate commits. Push only when the user approves.
