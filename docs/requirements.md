@@ -5,7 +5,7 @@ Source: [`BRIEF.md`](../BRIEF.md) sections 3 and 8, as refined by the [design](s
 **How this file is used**
 - **Done when:** the checkable condition that means the requirement is met.
 - **Tests:** the automated tests that prove it, linked to their files.
-- **Status:** from a full run of `npm test` (81/81 passed) and `npm run typecheck` on commit `a261273`, 4 Dec 2026. A row passes only if every test it links passed.
+- **Status:** from a full run of `npm test` (81/81 passed) and `npm run typecheck` on commit `a261273`, 4 Dec 2026. Re-run after the review 3 fixes: 85/85. A row passes only if every test it links passed.
 
 ## Functional requirements
 
@@ -40,6 +40,6 @@ Source: [`BRIEF.md`](../BRIEF.md) sections 3 and 8, as refined by the [design](s
 
 | # | Done when | Status |
 |---|---|---|
-| DEMO-1 | Every HTTP API is called live from `/docs`, and reactions are sent from the UI. | **pass**: every HTTP API was called against the compose stack by `npm run smoke` and by hand with curl; `/docs` serves the explorer for both instances. Reactions were sent from the UI grid. |
-| DEMO-2 | With the host on app1 and a guest on app2, play/pause/seek sent from `/docs` visibly moves both players. | **pass**: with the demo grid open (u1 and u4 on app1, u2 and u3 on app2), start, seek, pause and play sent to the API moved all four players to the same version, with drift under 0.1 s (screenshots taken with Playwright). |
-| DEMO-3 | Late join, reconnect, host drop and resume, party full (limit 3), and killing the host's instance can each be shown in the UI. | **pass**: on the compose stack, `npm run smoke` checked late join (63.0 s after 3 s of playing from 60 s), party full (4003, then a retry once a seat freed up), host drop and resume, and metrics agreeing; `smoke.mjs crash` paused the guest on app2 19.4 s after `docker compose kill app1`, with its socket open. Reconnect: after `docker compose restart app2`, the grid's app2 frames reconnected on their own. |
+| DEMO-1 | Every HTTP API is called live from `/docs`, and reactions are sent from the UI. | **pass**: the `/docs` explorer lists all 10 operations on both instances, and Try it out was run from it (`GET /catalog` returned 200 on app2). Every API was also called against the compose stack by `npm run smoke`. Reactions were sent from the UI. |
+| DEMO-2 | With the host on app1 and a guest on app2, play/pause/seek sent from `/docs` visibly moves both players. | **pass**: in the browser demo grid (u1 and u4 on app1, u2 and u3 on app2), start, seek, pause and play sent to the API moved all four players to the same version, with drift within 0.4 s. |
+| DEMO-3 | Late join, reconnect, host drop and resume, party full (limit 3), and killing the host's instance can each be shown in the UI. | **pass, checked in the browser after the review 3 fixes**: a late joiner on app1 started at 55.2 s with the party at 0:55 (drift −0.09 s). Closing the host's page paused the guest on app2 with the host-disconnected banner, and the host's Play resumed it. A 3-seat party showed "party full" to the fourth person, and Try again worked once a seat freed up. After `docker compose kill app1`, both guests on app2 were paused within 25 s, still connected, with the banner. After `docker compose restart app2`, the grid's app2 frames reconnected on their own. |

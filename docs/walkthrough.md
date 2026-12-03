@@ -35,7 +35,7 @@ With the party playing, open a third window as u3 on either instance: `…/p/{id
 
 ## 5. Reconnect
 
-1. With the host on app1 and a guest on app2, run `docker compose restart app2`. The guest's status shows *reconnecting in 1 s*, then 2 s, then 4 s, and so on (it gives up waiting longer than 10 s).
+1. With the host on app1 and a guest on app2, run `docker compose restart app2`. The guest's status shows *reconnecting in 1 s*, then 2 s, then 4 s, and so on (the wait between tries is capped at 10 s).
 2. While app2 is down, pause or seek from the host page (app1 is still up).
 3. When app2 is back, the guest reconnects, picks up the latest snapshot (the version jumps), and seeks to the right spot. Refreshing the guest's tab does the same.
 
