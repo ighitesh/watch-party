@@ -18,6 +18,7 @@ let ws = null
 let attempt = 0
 let buffering = false
 let connState = 'not joined'
+let stopped = false // the server closed us for good (4001/4003/4004) until the user joins again
 
 if (q.get('muted')) video.muted = true
 if (window.top !== window) document.body.classList.add('embedded')
@@ -69,6 +70,7 @@ function expected() {
 /** Make the player match the snapshot. Called on every update and once a second. */
 function drive() {
   if (!party || !snap) return
+  if (stopped) { if (!video.paused) video.pause(); return }
   const live = party.status === 'LIVE'
   $('cover').hidden = live && connState === 'connected'
   $('startBtn').hidden = !(isHost() && !live && connState === 'connected')
@@ -77,7 +79,7 @@ function drive() {
     : $('coverText').textContent
   if (!live) return
   const exp = expected()
-  if (shouldPlay({ status: snap.status, expectedMs: exp, durationMs: party.content.durationMs, stopped: false })) {
+  if (shouldPlay({ status: snap.status, expectedMs: exp, durationMs: party.content.durationMs, stopped })) {
     if (video.paused) video.play().catch(() => banner('Click the video to allow playback.'))
   } else if (!video.paused) video.pause()
   const waiting = buffering || video.readyState < 3
@@ -129,6 +131,7 @@ function connect() {
   ws.onclose = (e) => {
     ws = null
     const sticky = (text) => { $('banner').dataset.kind = 'sticky'; banner(text) }
+    if ([4001, 4003, 4004].includes(e.code)) { stopped = true; video.pause() }
     if (e.code === 4001) { connState = 'opened elsewhere'; return sticky('This party is open in another tab or device, so this one stopped.') }
     if (e.code === 4003) {
       connState = 'party full'
@@ -147,7 +150,7 @@ function connect() {
 }
 
 async function resync() {
-  if (token) applyParty(await call('GET', `/parties/${partyId}`))
+  if (token && !stopped) applyParty(await call('GET', `/parties/${partyId}`))
 }
 
 function floatReaction(m) {
@@ -173,6 +176,7 @@ async function join() {
       $('me').textContent = userId
     }
     const state = await call('POST', `/parties/${partyId}/join`, { inviteToken: invite ?? undefined })
+    stopped = false
     applyParty(state)
     $('hostControls').hidden = !isHost()
     $('joinBtn').hidden = true
