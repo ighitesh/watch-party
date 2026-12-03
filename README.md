@@ -43,7 +43,7 @@ browser ──HTTP+WS──▶ app2 (:3002) ─┴────────┴─
 docker compose up -d postgres redis
 npm test             # 81 tests: unit, HTTP, and end-to-end with two in-process instances
 npm run typecheck
-npm run smoke        # against the running compose stack; `node scripts/smoke.mjs crash` also kills app1
+npm run smoke        # 19 checks against the running compose stack, exits 1 on any failure; `node scripts/smoke.mjs crash` also kills app1
 ```
 
 [`docs/requirements.md`](docs/requirements.md) maps every requirement to the tests that prove it.
