@@ -28,3 +28,26 @@ export async function resetState() {
     await pool.end()
   }
 }
+
+export type ApiResult = { status: number; body: any }
+
+export function api(inst: { url: string }, token?: string) {
+  const call = async (method: string, path: string, body?: unknown): Promise<ApiResult> => {
+    const headers: Record<string, string> = {}
+    if (token) headers.authorization = `Bearer ${token}`
+    if (body !== undefined) headers['content-type'] = 'application/json'
+    const res = await fetch(`${inst.url}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    const text = await res.text()
+    return { status: res.status, body: text ? JSON.parse(text) : null }
+  }
+  return {
+    get: (path: string) => call('GET', path),
+    post: (path: string, body?: unknown) => call('POST', path, body ?? {}),
+  }
+}
+
+export async function loginAs(inst: { url: string }, userId: string): Promise<string> {
+  const res = await api(inst).post('/dev/login', { userId })
+  if (res.status !== 200) throw new Error(`login ${userId} failed: ${res.status}`)
+  return res.body.token
+}
