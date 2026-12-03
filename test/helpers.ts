@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { loadConfig, type Config } from '../src/config.ts'
 import { startInstance } from '../src/server.ts'
 import { createPool } from '../src/db/pool.ts'
+import { createRedis } from '../src/redis.ts'
 
 export function testConfig(overrides: Partial<Config> = {}): Config {
   return {
@@ -27,6 +28,9 @@ export async function resetState() {
   } finally {
     await pool.end()
   }
+  const redis = createRedis(process.env.REDIS_URL!)
+  await redis.flushdb()
+  redis.disconnect()
 }
 
 export type ApiResult = { status: number; body: any }
