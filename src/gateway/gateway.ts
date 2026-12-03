@@ -197,6 +197,10 @@ export function createGateway(deps: GatewayDeps) {
       while (parties.size > 0 || pending.size > 0) await Promise.all([...pending, new Promise((r) => setTimeout(r, 10))])
       wss.close()
     },
+    /** After a lapsed lease our seats may have been swept: make every client reconnect and claim again (review 2, I1). */
+    dropAll() {
+      for (const { conns } of parties.values()) for (const c of conns) c.ws.close(1012, 'service restart: reconnect')
+    },
     /** Test hook simulating a crash: drop sockets without touching Redis. */
     crash() {
       clearInterval(heartbeat)

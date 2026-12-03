@@ -28,8 +28,12 @@ export async function resetState() {
   } finally {
     await pool.end()
   }
+  // Keep running instances' leases (instance:*:alive, instances): wiping them reads as a lapse and drops every socket.
   const redis = createRedis(process.env.REDIS_URL!)
-  await redis.flushdb()
+  for (const pattern of ['party:*', 'instance:*:conns', 'metrics']) {
+    const keys = await redis.keys(pattern)
+    if (keys.length) await redis.del(...keys)
+  }
   redis.disconnect()
 }
 
