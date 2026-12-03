@@ -25,7 +25,8 @@ export type Gateway = ReturnType<typeof createGateway>
 export function createGateway(deps: GatewayDeps) {
   const { service, redis, bus, config } = deps
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 })
-  const parties = new Map<string, Set<Conn>>() // this instance's sockets, by party
+  // This instance's sockets by party, with the party's channel subscription (shared by every socket of the party).
+  const parties = new Map<string, { conns: Set<Conn>; ready: Promise<void>; handler: (msg: ChannelMessage) => void }>()
   const pending = new Set<Promise<void>>() // close handlers still running
   let crashed = false
 
@@ -33,7 +34,7 @@ export function createGateway(deps: GatewayDeps) {
 
   function onChannel(partyId: string) {
     return (msg: ChannelMessage) => {
-      const conns = parties.get(partyId)
+      const conns = parties.get(partyId)?.conns
       if (!conns) return
       if (msg.kind === 'event') {
         for (const c of conns) send(c.ws, msg.event)
@@ -46,28 +47,28 @@ export function createGateway(deps: GatewayDeps) {
       }
     }
   }
-  const channelHandlers = new Map<string, (msg: ChannelMessage) => void>()
 
-  async function register(c: Conn) {
-    let set = parties.get(c.partyId)
-    if (!set) {
-      parties.set(c.partyId, (set = new Set()))
-      const h = onChannel(c.partyId)
-      channelHandlers.set(c.partyId, h)
-      await bus.subscribe(c.partyId, h)
+  /** Adds the socket synchronously, then resolves once the party's channel is subscribed. */
+  function register(c: Conn): Promise<void> {
+    let local = parties.get(c.partyId)
+    if (!local) {
+      const handler = onChannel(c.partyId)
+      local = { conns: new Set(), handler, ready: bus.subscribe(c.partyId, handler) }
+      parties.set(c.partyId, local)
     }
-    set.add(c)
+    local.conns.add(c)
+    return local.ready
+  }
+
+  async function unregister(c: Conn): Promise<void> {
+    const local = parties.get(c.partyId)
+    if (!local || !local.conns.delete(c) || local.conns.size > 0) return
+    parties.delete(c.partyId)
+    await bus.unsubscribe(c.partyId, local.handler)
   }
 
   async function onClose(c: Conn) {
-    const set = parties.get(c.partyId)
-    set?.delete(c)
-    if (set && set.size === 0) {
-      parties.delete(c.partyId)
-      const h = channelHandlers.get(c.partyId)!
-      channelHandlers.delete(c.partyId)
-      await bus.unsubscribe(c.partyId, h)
-    }
+    await unregister(c)
     if (crashed || c.replaced) return
     const r = await release(redis, { partyId: c.partyId, userId: c.userId, connId: c.connId })
     if (!r.released) return
@@ -122,14 +123,14 @@ export function createGateway(deps: GatewayDeps) {
     },
     /** Graceful: close every socket and let each release its presence. */
     async close() {
-      for (const set of parties.values()) for (const c of set) c.ws.close(1001, 'server shutting down')
+      for (const { conns } of parties.values()) for (const c of conns) c.ws.close(1001, 'server shutting down')
       while (parties.size > 0 || pending.size > 0) await Promise.all([...pending, new Promise((r) => setTimeout(r, 10))])
       wss.close()
     },
     /** Test hook simulating a crash: drop sockets without touching Redis. */
     crash() {
       crashed = true
-      for (const set of parties.values()) for (const c of set) c.ws.terminate()
+      for (const { conns } of parties.values()) for (const c of conns) c.ws.terminate()
       wss.close()
     },
   }
