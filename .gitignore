@@ -3,3 +3,4 @@ media/
 .env
 coverage/
 dist/
+.playwright-mcp/
