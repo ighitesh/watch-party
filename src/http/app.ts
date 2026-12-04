@@ -15,8 +15,8 @@ declare module 'fastify' {
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
-  // No type coercion: "10" is not a position.
-  const app = Fastify({ logger: false, ajv: { customOptions: { coerceTypes: false } } })
+  // No type coercion: "10" is not a position. Request logs (method, url, status, response time) only when asked for.
+  const app = Fastify({ logger: deps.config.logRequests ? { level: 'info' } : false, ajv: { customOptions: { coerceTypes: false } } })
   await app.register(swagger, {
     openapi: {
       info: { title: 'Watch Party API', version: '0.1.0' },
