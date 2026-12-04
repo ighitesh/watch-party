@@ -42,7 +42,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // The UI and the movies (range requests are built in). The media folder may not exist until `npm run movies`.
   await app.register(fastifyStatic, { root: resolve(import.meta.dirname, '../../public'), prefix: '/' })
-  await app.register(fastifyStatic, { root: resolve(deps.config.mediaDir), prefix: '/media/', decorateReply: false })
+  // Silent: the player fetches each movie in many range chunks, which would drown out the API requests in the log.
+  await app.register(fastifyStatic, { root: resolve(deps.config.mediaDir), prefix: '/media/', decorateReply: false, logLevel: 'silent' })
 
   registerRoutes(app, deps)
   app.get('/health', { schema: { tags: ['ops'] } }, async () => ({ instanceId: deps.config.instanceId }))
