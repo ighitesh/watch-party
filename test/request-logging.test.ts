@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 
-/** Starts `node src/main.ts` like the container does, makes one request, stops it, and returns what it printed. */
-async function runAndRequest(extraEnv: Record<string, string>): Promise<string[]> {
+/** Starts `node src/main.ts` like the container does, makes the requests, stops it, and returns what it printed. */
+async function runAndRequest(extraEnv: Record<string, string>, extraRequests: (RequestInit & { path: string })[] = []): Promise<string[]> {
   const child = spawn(process.execPath, ['src/main.ts'], {
     env: {
       PATH: process.env.PATH,
@@ -32,6 +32,7 @@ async function runAndRequest(extraEnv: Record<string, string>): Promise<string[]
   })
   const res = await fetch(`http://localhost:${port}/health`)
   expect(res.status).toBe(200)
+  for (const { path, ...init } of extraRequests) await (await fetch(`http://localhost:${port}${path}`, init)).arrayBuffer()
   await new Promise((r) => setTimeout(r, 200))
   child.kill('SIGTERM')
   await once(child, 'exit')
@@ -53,4 +54,14 @@ test('request logging is off by default', async () => {
   const lines = await runAndRequest({})
   expect(json(lines)).toEqual([])
   expect(lines.some((l) => l.includes('listening on'))).toBe(true)
+}, 20000)
+
+test('movie chunk requests are not logged; API requests still are', async () => {
+  const logs = json(await runAndRequest({ LOG_REQUESTS: '1' }, [
+    { path: '/media/bbb.mp4', headers: { range: 'bytes=0-99' } },
+    { path: '/catalog' },
+  ]))
+  const urls = logs.filter((l) => l.req).map((l) => l.req.url)
+  expect(urls).toEqual(expect.arrayContaining(['/health', '/catalog']))
+  expect(urls.filter((u) => u.startsWith('/media/'))).toEqual([])
 }, 20000)
