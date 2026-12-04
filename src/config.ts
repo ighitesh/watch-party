@@ -13,6 +13,7 @@ export type Config = {
   sweepIntervalMs: number
   reactionBurst: number
   reactionPerSec: number
+  logRequests: boolean
 }
 
 function num(value: string | undefined, fallback: number): number {
@@ -36,5 +37,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     sweepIntervalMs: num(env.SWEEP_INTERVAL_MS, 5000),
     reactionBurst: 5,
     reactionPerSec: 5,
+    logRequests: env.LOG_REQUESTS === '1',
   }
 }

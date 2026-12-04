@@ -20,6 +20,8 @@ docker compose up --build
 | http://localhost:3001/docs | API explorer: call every HTTP API live (app2 has the same at :3002) |
 | http://localhost:3001/demo?party=…&invite=…&host=u1 | four players side by side: two on app1, two on app2 (the home page builds this link) |
 
+Both instances log every request (method, url, status, response time) as JSON, except the movie's range requests under `/media/`: `docker compose logs -f app1 app2`. Set `LOG_REQUESTS=1` to get the same when running `npm start` yourself; it's off by default, which keeps test output clean.
+
 Log in as any of the 10 seeded users (`u1` to `u10`) with `POST /dev/login`; every account can host.
 
 [`docs/walkthrough.md`](docs/walkthrough.md) is a step-by-step script that shows every API and every scenario.

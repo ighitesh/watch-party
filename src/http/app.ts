@@ -15,8 +15,8 @@ declare module 'fastify' {
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
-  // No type coercion: "10" is not a position.
-  const app = Fastify({ logger: false, ajv: { customOptions: { coerceTypes: false } } })
+  // No type coercion: "10" is not a position. Request logs (method, url, status, response time) only when asked for.
+  const app = Fastify({ logger: deps.config.logRequests ? { level: 'info' } : false, ajv: { customOptions: { coerceTypes: false } } })
   await app.register(swagger, {
     openapi: {
       info: { title: 'Watch Party API', version: '0.1.0' },
@@ -42,7 +42,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // The UI and the movies (range requests are built in). The media folder may not exist until `npm run movies`.
   await app.register(fastifyStatic, { root: resolve(import.meta.dirname, '../../public'), prefix: '/' })
-  await app.register(fastifyStatic, { root: resolve(deps.config.mediaDir), prefix: '/media/', decorateReply: false })
+  // Silent: the player fetches each movie in many range chunks, which would drown out the API requests in the log.
+  await app.register(fastifyStatic, { root: resolve(deps.config.mediaDir), prefix: '/media/', decorateReply: false, logLevel: 'silent' })
 
   registerRoutes(app, deps)
   app.get('/health', { schema: { tags: ['ops'] } }, async () => ({ instanceId: deps.config.instanceId }))
